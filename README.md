@@ -1,9 +1,13 @@
 <div align="center">
 
+<img src="https://raw.githubusercontent.com/GiorgiTarsaidze/herdr-tab-sync/assets/logo.svg" alt="herdr-tab-sync logo" width="96">
+
 # herdr-tab-sync
 
 Tab names and agent session names, kept in sync for [Herdr](https://herdr.dev).<br>
 Rename a tab or `/rename` a Claude Code or Codex session, and the other follows.
+
+<img src="https://raw.githubusercontent.com/GiorgiTarsaidze/herdr-tab-sync/assets/demo.gif" alt="Renaming a Claude Code session renames its Herdr tab, and renaming the tab renames the session" width="820">
 
 </div>
 
