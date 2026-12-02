@@ -1,0 +1,58 @@
+<div align="center">
+
+# herdr-tab-sync
+
+Tab names and agent session names, kept in sync for [Herdr](https://herdr.dev).<br>
+Rename a tab or `/rename` a Claude Code or Codex session, and the other follows.
+
+</div>
+
+## What it does
+
+- Rename a tab, and the session in it gets the same name.
+- `/rename` a session, and its tab gets the same name.
+- Start a session in a named tab, and it takes the tab's name.
+- Resume a named session, and its tab takes the session's name.
+
+So `claude --resume` and `codex resume` find your sessions by the names you see in Herdr.
+
+## Install
+
+```sh
+herdr plugin install GiorgiTarsaidze/herdr-tab-sync
+```
+
+The installer downloads the binary for your platform, or builds it with `cargo`
+if there is none. It starts working the next time an agent starts in Herdr.
+
+Claude Code needs nothing else. Codex needs two one-time steps:
+
+```sh
+herdr integration install codex
+```
+
+and in `~/.codex/config.toml`, so Codex shows the session name in its title:
+
+```toml
+[tui]
+terminal_title = ["project-name", "thread-title"]
+```
+
+## Use
+
+Name your tabs, or `/rename` your sessions, as usual. Both stay the same.
+
+- Only a tab with one agent in it is synced.
+- Tabs still named by their number (`1`, `2`, ...) never rename a session, and
+  names the agents generate on their own never rename a tab.
+- If the agent is busy when you rename its tab, the rename waits until it is idle.
+- Agents outside Herdr are never touched.
+
+## Notes
+
+- The rename is typed into the agent's prompt, so a half-written message there
+  gets mixed into it.
+- A new Codex session syncs after its first message, when Codex reports it to Herdr.
+- Tested on Linux. macOS builds are provided but not yet tested.
+- Development: `cargo build --release`, `cargo test`. Releases are tagged
+  `vX.Y.Z`, matching `version` in `Cargo.toml` and `herdr-plugin.toml`.

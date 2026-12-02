@@ -1,0 +1,20 @@
+id = "herdr-tab-sync"
+name = "Tab Sync"
+version = "0.1.0"
+min_herdr_version = "0.9.0"
+description = "Keeps each Herdr tab's name and its Claude Code or Codex session name (/rename) in sync, both ways."
+platforms = ["linux", "macos"]
+
+# Installs bin/herdr-tab-sync (prebuilt release, or `cargo build` when Rust is present).
+[[build]]
+command = ["sh", "scripts/install.sh"]
+
+# Starts the listener when a Herdr server starts. It exits when that server stops.
+[[startup]]
+command = ["./bin/herdr-tab-sync", "start"]
+
+# Starts the listener after a fresh install, without restarting Herdr.
+# Does nothing when it is already running.
+[[events]]
+on = "pane.agent_detected"
+command = ["./bin/herdr-tab-sync", "ensure"]
