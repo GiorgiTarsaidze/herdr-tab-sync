@@ -9,8 +9,12 @@
 //! - Session renamed (the agent retitles its pane): the tab takes the name.
 //! - Session first seen in a named tab without a chosen name: it takes the tab name.
 //! - Session first seen with a chosen name (resumed): the tab takes it.
+//!
+//! The two rules that send a tab name to a session can be switched off; they
+//! are off by default while Auto Title is enabled (see `tab_to_session`).
 
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -21,6 +25,9 @@ use crate::herdr::Herdr;
 use crate::{claude, codex};
 
 pub const EVENTS: &[&str] = &["tab.renamed", "pane.updated", "pane.agent_detected", "pane.closed"];
+
+/// The plugin id of Auto Title, <https://github.com/kryptamine/herdr-auto-title>.
+const AUTO_TITLE: &str = "herdr.auto-title";
 
 #[derive(Clone)]
 pub struct Sync {
@@ -36,6 +43,10 @@ struct State {
     pending: HashMap<String, String>,
     /// Sessions already linked once, so the first-seen rules apply once.
     seen: HashSet<String>,
+    /// (tab, session) -> the name they last shared. While tab names are not
+    /// sent to sessions, a tab follows its session only once the session's
+    /// name moves on from this, so a tab renamed by hand keeps its name.
+    agreed: HashMap<(String, String), String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -46,6 +57,7 @@ enum Agent {
 
 struct Linked {
     agent: Agent,
+    tab_id: String,
     pane_id: String,
     session_id: String,
 }
@@ -82,6 +94,7 @@ impl Sync {
             codex: codex::Threads::load(),
             pending: HashMap::new(),
             seen: HashSet::new(),
+            agreed: HashMap::new(),
         };
         Self { herdr: Arc::new(herdr), state: Arc::new(Mutex::new(state)) }
     }
@@ -135,7 +148,7 @@ impl Sync {
     }
 
     fn tab_renamed(&self, tab_id: &str, label: &str) {
-        if !is_named(label) {
+        if !is_named(label) || !self.tab_to_session() {
             return;
         }
         let Some(linked) = self.linked_in_tab(tab_id) else { return };
@@ -153,7 +166,8 @@ impl Sync {
     fn tab_changed(&self, tab_id: &str) {
         let Some(linked) = self.linked_in_tab(tab_id) else { return };
         let Ok(label) = self.herdr.tab_label(tab_id) else { return };
-        let (name, chosen, first_seen) = {
+        let pair = (linked.tab_id.clone(), linked.session_id.clone());
+        let (name, chosen, first_seen, moved_on) = {
             let mut state = self.lock();
             if state.pending.contains_key(&linked.pane_id) {
                 return;
@@ -161,20 +175,37 @@ impl Sync {
             let first_seen = state.seen.insert(linked.session_id.clone());
             let name = state.name(&linked);
             let chosen = name.as_ref().is_some_and(|name| state.is_chosen(&linked, name));
-            (name, chosen, first_seen)
+            let moved_on = state.agreed.get(&pair) != name.as_ref();
+            (name, chosen, first_seen, moved_on)
         };
         match name {
-            Some(name) if name == label => {}
-            Some(name) if chosen || self.renamed_on_screen(&linked, &name) => {
-                self.lock().mark_chosen(&linked, &name);
+            Some(name) if name == label => {
+                self.lock().agreed.insert(pair, name);
+            }
+            Some(name)
+                if (moved_on || self.tab_to_session()) && (chosen || self.renamed_on_screen(&linked, &name)) =>
+            {
+                {
+                    let mut state = self.lock();
+                    state.mark_chosen(&linked, &name);
+                    state.agreed.insert(pair, name.clone());
+                }
                 match self.herdr.rename_tab(tab_id, &name) {
                     Ok(()) => eprintln!("{tab_id}: tab renamed to {name:?}"),
                     Err(err) => eprintln!("{tab_id}: tab rename failed: {err}"),
                 }
             }
-            _ if first_seen && is_named(&label) => self.request_session_rename(linked, &label),
+            _ if first_seen && is_named(&label) && self.tab_to_session() => self.request_session_rename(linked, &label),
             _ => {}
         }
+    }
+
+    /// Whether tab names are sent to sessions. `tab_to_session` in config.json
+    /// decides; without it they are, unless Auto Title is enabled. Herdr does
+    /// not say who renamed a tab, so Auto Title's names would be sent too, and
+    /// Auto Title then titles the tab after the session, which loops back here.
+    fn tab_to_session(&self) -> bool {
+        configured_tab_to_session().unwrap_or_else(|| !self.herdr.plugin_enabled(AUTO_TITLE).unwrap_or(false))
     }
 
     /// Codex prints a confirmation when the user renames a thread, and nothing
@@ -217,6 +248,7 @@ impl Sync {
             let mut state = self.lock();
             if state.pending.get(pane_id) == Some(&label) {
                 state.mark_chosen(&linked, &label);
+                state.agreed.insert((linked.tab_id.clone(), linked.session_id.clone()), label);
                 state.pending.remove(pane_id);
                 return;
             }
@@ -240,6 +272,7 @@ impl Sync {
         }
         Some(Linked {
             agent,
+            tab_id: tab_id.to_string(),
             pane_id: pane["pane_id"].as_str()?.to_string(),
             session_id: session["value"].as_str()?.to_string(),
         })
@@ -250,6 +283,20 @@ impl Sync {
 fn is_named(label: &str) -> bool {
     let label = label.trim();
     !label.is_empty() && !label.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// `tab_to_session` from config.json in the plugin's config dir, when set.
+/// Read on every use, so a change applies without a restart.
+fn configured_tab_to_session() -> Option<bool> {
+    let path = PathBuf::from(std::env::var_os("HERDR_PLUGIN_CONFIG_DIR")?).join("config.json");
+    let text = std::fs::read_to_string(&path).ok()?;
+    match serde_json::from_str::<Value>(&text) {
+        Ok(config) => config["tab_to_session"].as_bool(),
+        Err(err) => {
+            eprintln!("{}: {err}", path.display());
+            None
+        }
+    }
 }
 
 #[cfg(test)]

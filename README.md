@@ -52,6 +52,28 @@ Name your tabs, or `/rename` your sessions, as usual. Both stay the same.
 - If the agent is busy when you rename its tab, the rename waits until it is idle.
 - Agents outside Herdr are never touched.
 
+## With Auto Title
+
+[Auto Title](https://github.com/kryptamine/herdr-auto-title) names tabs on its
+own, and Herdr doesn't say who renamed a tab. So while Auto Title is enabled,
+tab names are not sent to sessions. `/rename` still names the tab, and a resumed
+session still names its tab.
+
+## Settings
+
+In `~/.config/herdr/plugins/config/herdr-tab-sync/config.json`
+(`herdr plugin list` shows the folder):
+
+```json
+{ "tab_to_session": false }
+```
+
+- `false`: tab names are never sent to sessions. Sessions still name their tabs.
+- `true`: tab names are sent even while Auto Title is enabled.
+- Not set: tab names are sent unless Auto Title is enabled.
+
+Changes apply right away.
+
 ## Notes
 
 - The rename is typed into the agent's prompt, so a half-written message there
