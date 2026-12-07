@@ -82,6 +82,13 @@ impl Herdr {
         self.call("tab.rename", json!({ "tab_id": tab_id, "label": label })).map(drop)
     }
 
+    /// Whether the plugin `plugin_id` is installed and enabled.
+    pub fn plugin_enabled(&self, plugin_id: &str) -> io::Result<bool> {
+        let list = self.call("plugin.list", json!({}))?;
+        let plugins = list["plugins"].as_array().map(Vec::as_slice).unwrap_or_default();
+        Ok(plugins.iter().any(|p| p["plugin_id"] == plugin_id && p["enabled"] == true))
+    }
+
     /// The pane's recent output, soft-wrapped lines joined.
     pub fn recent_text(&self, pane_id: &str) -> io::Result<String> {
         let params = json!({ "pane_id": pane_id, "source": "recent_unwrapped", "lines": 200 });
